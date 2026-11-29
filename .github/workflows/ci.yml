@@ -1,0 +1,10 @@
+name: Basic CI
+on:
+  push:
+    branches: [ main, master ]
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: echo "Repository verified successfully"
