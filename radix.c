@@ -487,8 +487,7 @@ int radix_insert(RadixTree *t, const void *key, size_t key_len, void *value) {
             return 0;
         }
 
-        parent = n;
-        parent_key = k[depth];
+        ref = child;
         n = *child;
         depth++;
     }
@@ -502,7 +501,8 @@ int radix_delete(RadixTree *t, const void *key, size_t key_len) {
     /* Simple version: search and null out. Full path compression shrink
        is left for a later pass. For many workloads this is enough. */
     const uint8_t *k = key;
-    Node **ref = &t->root;
+    Node *parent = NULL;
+    uint8_t parent_key = 0;
     Node *n = t->root;
     size_t depth = 0;
     while (n) {
@@ -536,7 +536,8 @@ int radix_delete(RadixTree *t, const void *key, size_t key_len) {
 
         Node **child = find_child(n, k[depth]);
         if (!child) return -1;
-        ref = child;
+        parent = n;
+        parent_key = k[depth];
         n = *child;
         depth++;
     }
