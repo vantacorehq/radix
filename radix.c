@@ -375,37 +375,45 @@ static int leaf_matches(const Leaf *l, const uint8_t *key, size_t key_len) {
     return memcmp(l->key, key, key_len) == 0;
 }
 
-void *radix_search(const RadixTree *t, const void *key, size_t key_len) {
-    if (!t || !key) return NULL;
+int radix_get(const RadixTree *t, const void *key, size_t key_len, void **out_value) {
+    if (!t || !key || key_len == 0 || !out_value) return -1;
     const uint8_t *k = key;
     Node *n = t->root;
     size_t depth = 0;
 
     while (n) {
         if (n->type == LEAF) {
-            Leaf *l = (Leaf *)n;
-            if (leaf_matches(l, k, key_len)) return l->value;
-            return NULL;
+            Leaf *leaf = (Leaf *)n;
+            if (!leaf_matches(leaf, k, key_len)) return -1;
+            *out_value = leaf->value;
+            return 0;
         }
 
         if (n->prefix_len) {
             int matched = check_prefix(n, k, key_len, depth);
-            if ((uint32_t)matched != n->prefix_len) return NULL;
+            if ((uint32_t)matched != n->prefix_len) return -1;
             depth += n->prefix_len;
         }
 
         if (depth == key_len) {
-            if (!n->terminal) return NULL;
+            if (!n->terminal) return -1;
             Leaf *terminal = (Leaf *)n->terminal;
-            return leaf_matches(terminal, k, key_len) ? terminal->value : NULL;
+            if (!leaf_matches(terminal, k, key_len)) return -1;
+            *out_value = terminal->value;
+            return 0;
         }
 
         Node **child = find_child(n, k[depth]);
-        if (!child) return NULL;
+        if (!child) return -1;
         n = *child;
         depth++;
     }
-    return NULL;
+    return -1;
+}
+
+void *radix_search(const RadixTree *t, const void *key, size_t key_len) {
+    void *value = NULL;
+    return radix_get(t, key, key_len, &value) == 0 ? value : NULL;
 }
 
 static Leaf *make_leaf(const void *key, size_t key_len, void *value) {
