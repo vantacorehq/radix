@@ -339,6 +339,31 @@ static int remove_child(Node *n, uint8_t key) {
     return -1;
 }
 
+static Node *make_prefix_chain(const uint8_t *prefix, size_t len, Node **tail) {
+    Node *root = alloc_node4();
+    if (!root) return NULL;
+    Node *current = root;
+    size_t offset = 0;
+    while (len - offset > 8) {
+        current->prefix_len = 8;
+        memcpy(current->prefix, prefix + offset, 8);
+        Node *next = alloc_node4();
+        if (!next) {
+            free_node(root);
+            return NULL;
+        }
+        add_child(&current, prefix[offset + 8], next);
+        offset += 9;
+        current = next;
+    }
+    current->prefix_len = (uint32_t)(len - offset);
+    if (len > offset) {
+        memcpy(current->prefix, prefix + offset, len - offset);
+    }
+    *tail = current;
+    return root;
+}
+
 static int leaf_matches(const Leaf *l, const uint8_t *key, size_t key_len) {
     if (l->key_len != key_len) return 0;
     return memcmp(l->key, key, key_len) == 0;
@@ -407,30 +432,28 @@ int radix_insert(RadixTree *t, const void *key, size_t key_len, void *value) {
             }
 
             /* split: create a new internal node */
-            Node4 *new_node = (Node4 *)alloc_node4();
-            if (!new_node) return -1;
             Leaf *nl = make_leaf(key, key_len, value);
-            if (!nl) {
-                free(new_node);
-                return -1;
-            }
+            if (!nl) return -1;
 
             size_t i = 0;
             size_t max = old->key_len < key_len ? old->key_len : key_len;
             while (i < max && old->key[i] == k[i]) i++;
             if (i < depth) {
-                free(new_node);
                 free(nl);
                 return -1;
             }
 
-            new_node->node.prefix_len = (uint32_t)(i - depth);
-            memcpy(new_node->node.prefix, k + depth, (i - depth) > 8 ? 8 : (i - depth));
-            if (i == old->key_len) new_node->node.terminal = (Node *)old;
-            else add_child((Node **)&new_node, old->key[i], (Node *)old);
-            if (i == key_len) new_node->node.terminal = (Node *)nl;
-            else add_child((Node **)&new_node, k[i], (Node *)nl);
-            *ref = (Node *)new_node;
+            Node *tail = NULL;
+            Node *new_node = make_prefix_chain(k + depth, i - depth, &tail);
+            if (!new_node) {
+                free(nl);
+                return -1;
+            }
+            if (i == old->key_len) tail->terminal = (Node *)old;
+            else add_child(&tail, old->key[i], (Node *)old);
+            if (i == key_len) tail->terminal = (Node *)nl;
+            else add_child(&tail, k[i], (Node *)nl);
+            *ref = new_node;
 
             t->size++;
             return 0;
