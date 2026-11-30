@@ -24,6 +24,7 @@ struct Node {
     uint8_t  num_children;
     uint32_t prefix_len;
     uint8_t  prefix[8];          /* partial key, truncated if longer */
+    Node    *terminal;
 };
 
 typedef struct {
@@ -107,6 +108,7 @@ static void free_node(Node *n) {
         return;
     }
 
+    free_node(n->terminal);
     if (n->type == NODE4) {
         Node4 *n4 = (Node4 *)n;
         for (int i = 0; i < n4->node.num_children; i++)
@@ -198,6 +200,7 @@ static void grow_node(Node **ref) {
         Node4 *n4 = (Node4 *)old;
         n16->node.prefix_len = n4->node.prefix_len;
         memcpy(n16->node.prefix, n4->node.prefix, 8);
+        n16->node.terminal = n4->node.terminal;
         n16->node.num_children = 4;
         for (int i = 0; i < 4; i++) {
             n16->keys[i] = n4->keys[i];
@@ -211,6 +214,7 @@ static void grow_node(Node **ref) {
         Node16 *n16 = (Node16 *)old;
         n48->node.prefix_len = n16->node.prefix_len;
         memcpy(n48->node.prefix, n16->node.prefix, 8);
+        n48->node.terminal = n16->node.terminal;
         n48->node.num_children = 16;
         for (int i = 0; i < 16; i++) {
             n48->keys[n16->keys[i]] = (uint8_t)i;
@@ -224,6 +228,7 @@ static void grow_node(Node **ref) {
         Node48 *n48 = (Node48 *)old;
         n256->node.prefix_len = n48->node.prefix_len;
         memcpy(n256->node.prefix, n48->node.prefix, 8);
+        n256->node.terminal = n48->node.terminal;
         n256->node.num_children = 48;
         for (int i = 0; i < 256; i++) {
             if (n48->keys[i] != 0xff)
@@ -304,7 +309,11 @@ void *radix_search(const RadixTree *t, const void *key, size_t key_len) {
             depth += n->prefix_len;
         }
 
-        if (depth >= key_len) return NULL;
+        if (depth == key_len) {
+            if (!n->terminal) return NULL;
+            Leaf *terminal = (Leaf *)n->terminal;
+            return leaf_matches(terminal, k, key_len) ? terminal->value : NULL;
+        }
 
         Node **child = find_child(n, k[depth]);
         if (!child) return NULL;
@@ -346,35 +355,28 @@ int radix_insert(RadixTree *t, const void *key, size_t key_len, void *value) {
             /* split: create a new internal node */
             Node4 *new_node = (Node4 *)alloc_node4();
             if (!new_node) return -1;
+            Leaf *nl = make_leaf(key, key_len, value);
+            if (!nl) {
+                free(new_node);
+                return -1;
+            }
 
             size_t i = 0;
             size_t max = old->key_len < key_len ? old->key_len : key_len;
             while (i < max && old->key[i] == k[i]) i++;
+            if (i < depth) {
+                free(new_node);
+                free(nl);
+                return -1;
+            }
 
-            /* common prefix length from current depth */
-            size_t common = i - depth;
-            if (common > 8) common = 8;
             new_node->node.prefix_len = (uint32_t)(i - depth);
-            memcpy(new_node->node.prefix, k + depth, common);
-
+            memcpy(new_node->node.prefix, k + depth, (i - depth) > 8 ? 8 : (i - depth));
+            if (i == old->key_len) new_node->node.terminal = (Node *)old;
+            else add_child((Node **)&new_node, old->key[i], (Node *)old);
+            if (i == key_len) new_node->node.terminal = (Node *)nl;
+            else add_child((Node **)&new_node, k[i], (Node *)nl);
             *ref = (Node *)new_node;
-
-            /* old leaf */
-            if (i < old->key_len) {
-                add_child(ref, old->key[i], (Node *)old);
-            } else {
-                /* old key is prefix of new — should not happen with proper depth */
-                add_child(ref, 0, (Node *)old);
-            }
-
-            /* new leaf */
-            Leaf *nl = make_leaf(key, key_len, value);
-            if (!nl) return -1;
-            if (i < key_len) {
-                add_child(ref, k[i], (Node *)nl);
-            } else {
-                add_child(ref, 0, (Node *)nl);
-            }
 
             t->size++;
             return 0;
@@ -387,23 +389,22 @@ int radix_insert(RadixTree *t, const void *key, size_t key_len, void *value) {
                 /* mismatch in compressed path — split the node */
                 Node4 *split = (Node4 *)alloc_node4();
                 if (!split) return -1;
+                Leaf *nl = make_leaf(key, key_len, value);
+                if (!nl) {
+                    free(split);
+                    return -1;
+                }
 
                 split->node.prefix_len = (uint32_t)matched;
                 memcpy(split->node.prefix, n->prefix, matched > 8 ? 8 : matched);
-
                 uint8_t old_byte = n->prefix[matched];
-                /* shrink old node prefix */
                 uint32_t remaining = n->prefix_len - (uint32_t)matched - 1;
                 memmove(n->prefix, n->prefix + matched + 1, remaining > 8 ? 8 : remaining);
                 n->prefix_len = remaining;
-
+                add_child((Node **)&split, old_byte, n);
+                if (depth + (size_t)matched == key_len) split->node.terminal = (Node *)nl;
+                else add_child((Node **)&split, k[depth + (size_t)matched], (Node *)nl);
                 *ref = (Node *)split;
-                add_child(ref, old_byte, n);
-
-                Leaf *nl = make_leaf(key, key_len, value);
-                if (!nl) return -1;
-                uint8_t new_byte = (depth + matched < key_len) ? k[depth + matched] : 0;
-                add_child(ref, new_byte, (Node *)nl);
 
                 t->size++;
                 return 0;
@@ -411,9 +412,16 @@ int radix_insert(RadixTree *t, const void *key, size_t key_len, void *value) {
             depth += n->prefix_len;
         }
 
-        if (depth >= key_len) {
-            /* key is prefix of existing path — treat as insert at this point */
-            return -1; /* simplified: reject for now */
+        if (depth == key_len) {
+            if (n->terminal) {
+                ((Leaf *)n->terminal)->value = value;
+                return 0;
+            }
+            Leaf *nl = make_leaf(key, key_len, value);
+            if (!nl) return -1;
+            n->terminal = (Node *)nl;
+            t->size++;
+            return 0;
         }
 
         Node **child = find_child(n, k[depth]);
