@@ -142,8 +142,7 @@ void radix_destroy(RadixTree *t) {
 
 void radix_init(RadixTree *t) {
     if (!t) return;
-    t->root = NULL;
-    t->size = 0;
+    radix_free(t);
 }
 
 void radix_free(RadixTree *t) {
@@ -189,14 +188,14 @@ static Node **find_child(Node *n, uint8_t c) {
     return NULL;
 }
 
-static void add_child(Node **ref, uint8_t c, Node *child);
+static int add_child(Node **ref, uint8_t c, Node *child);
 
-static void grow_node(Node **ref) {
+static int grow_node(Node **ref) {
     Node *old = *ref;
 
     if (old->type == NODE4 && old->num_children == 4) {
         Node16 *n16 = (Node16 *)alloc_node16();
-        if (!n16) return;
+        if (!n16) return -1;
         Node4 *n4 = (Node4 *)old;
         n16->node.prefix_len = n4->node.prefix_len;
         memcpy(n16->node.prefix, n4->node.prefix, 8);
@@ -210,7 +209,7 @@ static void grow_node(Node **ref) {
         free(n4);
     } else if (old->type == NODE16 && old->num_children == 16) {
         Node48 *n48 = (Node48 *)alloc_node48();
-        if (!n48) return;
+        if (!n48) return -1;
         Node16 *n16 = (Node16 *)old;
         n48->node.prefix_len = n16->node.prefix_len;
         memcpy(n48->node.prefix, n16->node.prefix, 8);
@@ -224,7 +223,7 @@ static void grow_node(Node **ref) {
         free(n16);
     } else if (old->type == NODE48 && old->num_children == 48) {
         Node256 *n256 = (Node256 *)alloc_node256();
-        if (!n256) return;
+        if (!n256) return -1;
         Node48 *n48 = (Node48 *)old;
         n256->node.prefix_len = n48->node.prefix_len;
         memcpy(n256->node.prefix, n48->node.prefix, 8);
@@ -237,15 +236,16 @@ static void grow_node(Node **ref) {
         *ref = (Node *)n256;
         free(n48);
     }
+    return 0;
 }
 
-static void add_child(Node **ref, uint8_t c, Node *child) {
+static int add_child(Node **ref, uint8_t c, Node *child) {
     Node *n = *ref;
 
     if ((n->type == NODE4 && n->num_children == 4) ||
         (n->type == NODE16 && n->num_children == 16) ||
         (n->type == NODE48 && n->num_children == 48)) {
-        grow_node(ref);
+        if (grow_node(ref) != 0) return -1;
         n = *ref;
     }
 
@@ -261,6 +261,7 @@ static void add_child(Node **ref, uint8_t c, Node *child) {
         n4->keys[i] = c;
         n4->children[i] = child;
         n4->node.num_children++;
+        return 0;
     } else if (n->type == NODE16) {
         Node16 *n16 = (Node16 *)n;
         int i = n16->node.num_children;
@@ -272,12 +273,14 @@ static void add_child(Node **ref, uint8_t c, Node *child) {
         n16->keys[i] = c;
         n16->children[i] = child;
         n16->node.num_children++;
+        return 0;
     } else if (n->type == NODE48) {
         Node48 *n48 = (Node48 *)n;
         int slot = n48->node.num_children;
         n48->children[slot] = child;
         n48->keys[c] = (uint8_t)slot;
         n48->node.num_children++;
+        return 0;
     } else if (n->type == NODE256) {
         Node256 *n256 = (Node256 *)n;
         n256->children[c] = child;
@@ -505,7 +508,10 @@ int radix_insert(RadixTree *t, const void *key, size_t key_len, void *value) {
         if (!child) {
             Leaf *nl = make_leaf(key, key_len, value);
             if (!nl) return -1;
-            add_child(ref, k[depth], (Node *)nl);
+            if (add_child(ref, k[depth], (Node *)nl) != 0) {
+                free(nl);
+                return -1;
+            }
             t->size++;
             return 0;
         }
