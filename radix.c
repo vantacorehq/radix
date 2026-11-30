@@ -23,7 +23,7 @@ struct Node {
     uint8_t  type;
     uint16_t num_children;
     uint32_t prefix_len;
-    uint8_t  prefix[8];          /* partial key, truncated if longer */
+    uint8_t  prefix[8];          /* one compressed-path chunk (max 8 bytes) */
     Node    *terminal;
 };
 
@@ -480,8 +480,9 @@ int radix_insert(RadixTree *t, const void *key, size_t key_len, void *value) {
             int matched = check_prefix(n, k, key_len, depth);
             if ((uint32_t)matched != n->prefix_len) {
                 /* mismatch in compressed path — split the node */
-                Node4 *split = (Node4 *)alloc_node4();
-                if (!split) return -1;
+                Node *split_node = alloc_node4();
+                if (!split_node) return -1;
+                Node4 *split = (Node4 *)split_node;
                 Leaf *nl = make_leaf(key, key_len, value);
                 if (!nl) {
                     free(split);
@@ -494,10 +495,18 @@ int radix_insert(RadixTree *t, const void *key, size_t key_len, void *value) {
                 uint32_t remaining = n->prefix_len - (uint32_t)matched - 1;
                 memmove(n->prefix, n->prefix + matched + 1, remaining > 8 ? 8 : remaining);
                 n->prefix_len = remaining;
-                add_child((Node **)&split, old_byte, n);
+                if (add_child(&split_node, old_byte, n) != 0) {
+                    free_node(split_node);
+                    free(nl);
+                    return -1;
+                }
                 if (depth + (size_t)matched == key_len) split->node.terminal = (Node *)nl;
-                else add_child((Node **)&split, k[depth + (size_t)matched], (Node *)nl);
-                *ref = (Node *)split;
+                else if (add_child(&split_node, k[depth + (size_t)matched], (Node *)nl) != 0) {
+                    free_node(split_node);
+                    free(nl);
+                    return -1;
+                }
+                *ref = split_node;
 
                 t->size++;
                 return 0;
@@ -538,7 +547,7 @@ int radix_insert(RadixTree *t, const void *key, size_t key_len, void *value) {
 }
 
 int radix_delete(RadixTree *t, const void *key, size_t key_len) {
-    if (!t || !key || !t->root) return -1;
+    if (!t || !key || key_len == 0 || !t->root) return -1;
 
     /* Simple version: search and null out. Full path compression shrink
        is left for a later pass. For many workloads this is enough. */
