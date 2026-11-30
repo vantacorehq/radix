@@ -502,9 +502,8 @@ int radix_delete(RadixTree *t, const void *key, size_t key_len) {
     /* Simple version: search and null out. Full path compression shrink
        is left for a later pass. For many workloads this is enough. */
     const uint8_t *k = key;
+    Node **ref = &t->root;
     Node *n = t->root;
-    Node *parent = NULL;
-    uint8_t parent_key = 0;
     size_t depth = 0;
     while (n) {
         if (n->type == LEAF) {
