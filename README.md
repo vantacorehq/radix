@@ -2,7 +2,7 @@
 
 **A compact Adaptive Radix Tree (ART) in portable C11.**
 
-An ordered-by-byte-key in-memory index with adaptive Node4, Node16, Node48, and Node256 fanout nodes.
+An in-memory byte-key index with adaptive Node4, Node16, Node48, and Node256 fanout nodes.
 
 ## Features
 
