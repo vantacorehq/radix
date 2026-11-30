@@ -10,6 +10,8 @@ extern "C" {
 
 typedef struct RadixTree RadixTree;
 
+RadixTree *radix_create(void);
+void     radix_destroy(RadixTree *t);
 void     radix_init(RadixTree *t);
 void     radix_free(RadixTree *t);
 
