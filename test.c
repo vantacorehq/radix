@@ -73,6 +73,16 @@ int main(void) {
 
     /* more keys to force node growth */
     char buf[16];
+    CHECK(radix_insert(t, "null", 4, NULL) == 0);
+    {
+        void *value = (void *)(uintptr_t)1;
+        CHECK(radix_get(t, "null", 4, &value) == 0);
+        CHECK(value == NULL);
+        CHECK(radix_search(t, "null", 4) == NULL);
+        CHECK(radix_get(t, "missing", 7, &value) == -1);
+    }
+    CHECK(radix_size(t) == 49);
+
     for (int i = 0; i < 40; i++) {
         int len = snprintf(buf, sizeof(buf), "key%02d", i);
         CHECK(radix_insert(t, buf, (size_t)len, (void*)(uintptr_t)(100 + i)) == 0);
