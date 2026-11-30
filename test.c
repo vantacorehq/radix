@@ -62,13 +62,22 @@ int main(void) {
         CHECK((uintptr_t)radix_search(t, long_key, sizeof(long_key)) == 72);
     }
 
+    {
+        const char *long_a = "abcdefghijklmnoA";
+        const char *long_b = "abcdefghijklmnoB";
+        CHECK(radix_insert(t, long_a, strlen(long_a), (void*)(uintptr_t)81) == 0);
+        CHECK(radix_insert(t, long_b, strlen(long_b), (void*)(uintptr_t)82) == 0);
+        CHECK((uintptr_t)radix_search(t, long_a, strlen(long_a)) == 81);
+        CHECK((uintptr_t)radix_search(t, long_b, strlen(long_b)) == 82);
+    }
+
     /* more keys to force node growth */
     char buf[16];
     for (int i = 0; i < 40; i++) {
         int len = snprintf(buf, sizeof(buf), "key%02d", i);
         CHECK(radix_insert(t, buf, (size_t)len, (void*)(uintptr_t)(100 + i)) == 0);
     }
-    CHECK(radix_size(t) == 46);
+    CHECK(radix_size(t) == 48);
 
     for (int i = 0; i < 40; i++) {
         int len = snprintf(buf, sizeof(buf), "key%02d", i);
