@@ -21,7 +21,7 @@ typedef struct Node Node;
 
 struct Node {
     uint8_t  type;
-    uint8_t  num_children;
+    uint16_t num_children;
     uint32_t prefix_len;
     uint8_t  prefix[8];          /* partial key, truncated if longer */
     Node    *terminal;
