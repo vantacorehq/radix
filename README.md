@@ -1,30 +1,57 @@
 # radix
 
-Pure C adaptive radix tree (ART).
+**A compact Adaptive Radix Tree (ART) in portable C11.**
 
-Ordered in-memory index. Zero dependencies.
+An ordered-by-byte-key in-memory index with adaptive Node4, Node16, Node48, and Node256 fanout nodes.
 
-Supports insert, search, delete, and ordered iteration.
+## Features
 
-## Build
+- Insert, replace, search, and delete
+- Arbitrary byte-string keys, including embedded NUL bytes
+- Prefix keys and long shared prefixes
+- Adaptive fanout growth through all four ART node layouts
+- Reusable deletion slots and explicit tree reinitialization
+- Opaque pointer values, including stored `NULL` values via `radix_get`
+- No runtime dependencies
 
-```bash
-cc -std=c11 -Wall -Wextra -O2 -o test test.c radix.c
-./test
+## Build and test
+
+```sh
+make test
 ```
+
+The CI pipeline also runs the test suite under AddressSanitizer and UndefinedBehaviorSanitizer.
 
 ## Usage
 
 ```c
 #include "radix.h"
+#include <stdint.h>
+#include <stdio.h>
 
-RadixTree t;
-radix_init(&t);
+int main(void) {
+    RadixTree *tree = radix_create();
+    if (tree == NULL) return 1;
 
-radix_insert(&t, "hello", 5, (void*)(uintptr_t)42);
-void *v = radix_search(&t, "hello", 5);
+    if (radix_insert(tree, "hello", 5, (void *)(uintptr_t)42) != 0) {
+        radix_destroy(tree);
+        return 1;
+    }
 
-radix_free(&t);
+    void *value = NULL;
+    if (radix_get(tree, "hello", 5, &value) == 0) {
+        printf("value=%zu\n", (size_t)(uintptr_t)value);
+    }
+
+    radix_destroy(tree);
+    return 0;
+}
 ```
 
-Keys are arbitrary byte sequences. Values are opaque pointers.
+`radix_search` is a convenience lookup that returns `NULL` for both a missing key and a key whose stored value is `NULL`. Use `radix_get` when that distinction matters: it returns 0 for any present key and writes its value through `out_value`.
+
+Keys must have a non-zero length. Values are opaque pointers and are never freed by the tree.
+
+## License
+
+MIT
