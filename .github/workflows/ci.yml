@@ -1,10 +1,16 @@
-name: Basic CI
+name: C CI
 on:
   push:
-    branches: [ main, master ]
+    branches: [main, master]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
 jobs:
-  verify:
+  test:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
-      - run: echo "Repository verified successfully"
+      - name: Build and run tests with strict warnings
+        run: make test
