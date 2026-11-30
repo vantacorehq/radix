@@ -442,12 +442,7 @@ int radix_delete(RadixTree *t, const void *key, size_t key_len) {
     Node *n = t->root;
     Node **ref = &t->root;
     size_t depth = 0;
-    Node **path[64];
-    int path_len = 0;
-
     while (n) {
-        if (path_len < 64) path[path_len++] = ref;
-
         if (n->type == LEAF) {
             Leaf *l = (Leaf *)n;
             if (!leaf_matches(l, k, key_len)) return -1;
