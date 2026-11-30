@@ -12,7 +12,7 @@ static int failed = 0;
 int main(void) {
     RadixTree *t = radix_create();
     if (!t) {
-        fprintf(stderr, "failed to allocate radix tree\\n");
+        fprintf(stderr, "failed to allocate radix tree\n");
         return 1;
     }
 
@@ -60,8 +60,11 @@ int main(void) {
         CHECK((uintptr_t)radix_search(t, buf, (size_t)len) == (uintptr_t)(100 + i));
     }
 
-    radix_destroy(t);
+    radix_free(t);
     CHECK(radix_size(t) == 0);
+    CHECK(radix_insert(t, "reuse", 5, (void*)(uintptr_t)7) == 0);
+    CHECK((uintptr_t)radix_search(t, "reuse", 5) == 7);
+    radix_destroy(t);
 
     if (failed == 0) {
         printf("all tests passed\n");
