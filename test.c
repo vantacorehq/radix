@@ -73,6 +73,12 @@ int main(void) {
 
     /* more keys to force node growth */
     char buf[16];
+    for (int i = 0; i < 40; i++) {
+        int len = snprintf(buf, sizeof(buf), "key%02d", i);
+        CHECK(radix_insert(t, buf, (size_t)len, (void*)(uintptr_t)(100 + i)) == 0);
+    }
+    CHECK(radix_size(t) == 48);
+
     CHECK(radix_insert(t, "null", 4, NULL) == 0);
     {
         void *value = (void *)(uintptr_t)1;
@@ -85,15 +91,38 @@ int main(void) {
 
     for (int i = 0; i < 40; i++) {
         int len = snprintf(buf, sizeof(buf), "key%02d", i);
-        CHECK(radix_insert(t, buf, (size_t)len, (void*)(uintptr_t)(100 + i)) == 0);
-    }
-    CHECK(radix_size(t) == 48);
-
-    for (int i = 0; i < 40; i++) {
-        int len = snprintf(buf, sizeof(buf), "key%02d", i);
         CHECK((uintptr_t)radix_search(t, buf, (size_t)len) == (uintptr_t)(100 + i));
     }
 
+    /* Force NODE4 -> NODE16 -> NODE48 -> NODE256 growth and deletion reuse. */
+    {
+        RadixTree *wide = radix_create();
+        CHECK(wide != NULL);
+        if (wide) {
+            for (unsigned int i = 0; i < 256; i++) {
+                uint8_t key[2] = {(uint8_t)i, 0xaa};
+                CHECK(radix_insert(wide, key, sizeof(key), (void *)(uintptr_t)(i + 1)) == 0);
+            }
+            CHECK(radix_size(wide) == 256);
+            for (unsigned int i = 0; i < 256; i++) {
+                uint8_t key[2] = {(uint8_t)i, 0xaa};
+                CHECK((uintptr_t)radix_search(wide, key, sizeof(key)) == (uintptr_t)(i + 1));
+            }
+            {
+                uint8_t removed[2] = {127, 0xaa};
+                CHECK(radix_delete(wide, removed, sizeof(removed)) == 0);
+                CHECK(radix_search(wide, removed, sizeof(removed)) == NULL);
+                CHECK(radix_insert(wide, removed, sizeof(removed), (void *)(uintptr_t)999) == 0);
+                CHECK((uintptr_t)radix_search(wide, removed, sizeof(removed)) == 999);
+            }
+            radix_destroy(wide);
+        }
+    }
+
+    radix_init(t);
+    CHECK(radix_size(t) == 0);
+    CHECK(radix_insert(t, "reinit", 6, (void*)(uintptr_t)8) == 0);
+    CHECK((uintptr_t)radix_search(t, "reinit", 6) == 8);
     radix_free(t);
     CHECK(radix_size(t) == 0);
     CHECK(radix_insert(t, "reuse", 5, (void*)(uintptr_t)7) == 0);
