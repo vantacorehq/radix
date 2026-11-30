@@ -47,13 +47,28 @@ int main(void) {
 
     CHECK(radix_delete(t, "missing", 7) == -1);
 
+
+    /* Prefix keys and embedded zero bytes are first-class keys. */
+    CHECK(radix_delete(t, "hell", 4) == 0);
+    CHECK(radix_search(t, "hell", 4) == NULL);
+    CHECK(radix_insert(t, "hell", 4, (void*)(uintptr_t)33) == 0);
+    CHECK((uintptr_t)radix_search(t, "hell", 4) == 33);
+    {
+        const uint8_t short_key[] = {'a', 0};
+        const uint8_t long_key[] = {'a', 0, 'b'};
+        CHECK(radix_insert(t, short_key, sizeof(short_key), (void*)(uintptr_t)71) == 0);
+        CHECK(radix_insert(t, long_key, sizeof(long_key), (void*)(uintptr_t)72) == 0);
+        CHECK((uintptr_t)radix_search(t, short_key, sizeof(short_key)) == 71);
+        CHECK((uintptr_t)radix_search(t, long_key, sizeof(long_key)) == 72);
+    }
+
     /* more keys to force node growth */
     char buf[16];
     for (int i = 0; i < 40; i++) {
         int len = snprintf(buf, sizeof(buf), "key%02d", i);
         CHECK(radix_insert(t, buf, (size_t)len, (void*)(uintptr_t)(100 + i)) == 0);
     }
-    CHECK(radix_size(t) == 44);
+    CHECK(radix_size(t) == 46);
 
     for (int i = 0; i < 40; i++) {
         int len = snprintf(buf, sizeof(buf), "key%02d", i);
