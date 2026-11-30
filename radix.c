@@ -158,8 +158,8 @@ size_t radix_size(const RadixTree *t) {
 }
 
 static int check_prefix(const Node *n, const uint8_t *key, size_t key_len, size_t depth) {
+    if (n->prefix_len > 8) return -1;
     size_t max = n->prefix_len;
-    if (max > 8) max = 8;
     for (size_t i = 0; i < max && depth + i < key_len; i++) {
         if (n->prefix[i] != key[depth + i]) return (int)i;
     }
@@ -376,7 +376,9 @@ static int leaf_matches(const Leaf *l, const uint8_t *key, size_t key_len) {
 }
 
 int radix_get(const RadixTree *t, const void *key, size_t key_len, void **out_value) {
-    if (!t || !key || key_len == 0 || !out_value) return -1;
+    if (!out_value) return -1;
+    *out_value = NULL;
+    if (!t || !key || key_len == 0) return -1;
     const uint8_t *k = key;
     Node *n = t->root;
     size_t depth = 0;
