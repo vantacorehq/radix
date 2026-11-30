@@ -90,6 +90,7 @@ static Node *alloc_node256(void) {
 }
 
 static Leaf *alloc_leaf(const void *key, size_t key_len, void *value) {
+    if (key_len > SIZE_MAX - sizeof(Leaf)) return NULL;
     Leaf *l = malloc(sizeof(Leaf) + key_len);
     if (!l) return NULL;
     l->node.type = LEAF;
