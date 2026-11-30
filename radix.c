@@ -285,7 +285,9 @@ static int add_child(Node **ref, uint8_t c, Node *child) {
         Node256 *n256 = (Node256 *)n;
         n256->children[c] = child;
         n256->node.num_children++;
+        return 0;
     }
+    return -1;
 }
 
 
