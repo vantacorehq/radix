@@ -285,6 +285,60 @@ static void add_child(Node **ref, uint8_t c, Node *child) {
     }
 }
 
+
+static int remove_child(Node *n, uint8_t key) {
+    if (n->type == NODE4) {
+        Node4 *node = (Node4 *)n;
+        for (size_t i = 0; i < node->node.num_children; i++) {
+            if (node->keys[i] == key) {
+                for (size_t j = i + 1; j < node->node.num_children; j++) {
+                    node->keys[j - 1] = node->keys[j];
+                    node->children[j - 1] = node->children[j];
+                }
+                node->node.num_children--;
+                return 0;
+            }
+        }
+    } else if (n->type == NODE16) {
+        Node16 *node = (Node16 *)n;
+        for (size_t i = 0; i < node->node.num_children; i++) {
+            if (node->keys[i] == key) {
+                for (size_t j = i + 1; j < node->node.num_children; j++) {
+                    node->keys[j - 1] = node->keys[j];
+                    node->children[j - 1] = node->children[j];
+                }
+                node->node.num_children--;
+                return 0;
+            }
+        }
+    } else if (n->type == NODE48) {
+        Node48 *node = (Node48 *)n;
+        uint8_t slot = node->keys[key];
+        if (slot == 0xff) return -1;
+        uint8_t last = (uint8_t)(node->node.num_children - 1);
+        node->keys[key] = 0xff;
+        if (slot != last) {
+            node->children[slot] = node->children[last];
+            for (size_t i = 0; i < 256; i++) {
+                if (node->keys[i] == last) {
+                    node->keys[i] = slot;
+                    break;
+                }
+            }
+        }
+        node->children[last] = NULL;
+        node->node.num_children--;
+        return 0;
+    } else if (n->type == NODE256) {
+        Node256 *node = (Node256 *)n;
+        if (!node->children[key]) return -1;
+        node->children[key] = NULL;
+        node->node.num_children--;
+        return 0;
+    }
+    return -1;
+}
+
 static int leaf_matches(const Leaf *l, const uint8_t *key, size_t key_len) {
     if (l->key_len != key_len) return 0;
     return memcmp(l->key, key, key_len) == 0;
@@ -433,7 +487,8 @@ int radix_insert(RadixTree *t, const void *key, size_t key_len, void *value) {
             return 0;
         }
 
-        ref = child;
+        parent = n;
+        parent_key = k[depth];
         n = *child;
         depth++;
     }
@@ -448,20 +503,21 @@ int radix_delete(RadixTree *t, const void *key, size_t key_len) {
        is left for a later pass. For many workloads this is enough. */
     const uint8_t *k = key;
     Node *n = t->root;
-    Node **ref = &t->root;
+    Node *parent = NULL;
+    uint8_t parent_key = 0;
     size_t depth = 0;
     while (n) {
         if (n->type == LEAF) {
             Leaf *l = (Leaf *)n;
             if (!leaf_matches(l, k, key_len)) return -1;
 
-            /* remove leaf */
-            *ref = NULL;
+            if (parent) {
+                if (remove_child(parent, parent_key) != 0) return -1;
+            } else {
+                t->root = NULL;
+            }
             free(l);
             t->size--;
-
-            /* simple cleanup: if parent is Node4/16 with 0 children, free it */
-            /* (more sophisticated shrinking omitted for clarity) */
             return 0;
         }
 
@@ -471,7 +527,13 @@ int radix_delete(RadixTree *t, const void *key, size_t key_len) {
             depth += n->prefix_len;
         }
 
-        if (depth >= key_len) return -1;
+        if (depth == key_len) {
+            if (!n->terminal) return -1;
+            free_node(n->terminal);
+            n->terminal = NULL;
+            t->size--;
+            return 0;
+        }
 
         Node **child = find_child(n, k[depth]);
         if (!child) return -1;
