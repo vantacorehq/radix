@@ -127,6 +127,17 @@ static void free_node(Node *n) {
     free(n);
 }
 
+RadixTree *radix_create(void) {
+    RadixTree *tree = calloc(1, sizeof(*tree));
+    return tree;
+}
+
+void radix_destroy(RadixTree *t) {
+    if (!t) return;
+    radix_free(t);
+    free(t);
+}
+
 void radix_init(RadixTree *t) {
     if (!t) return;
     t->root = NULL;
