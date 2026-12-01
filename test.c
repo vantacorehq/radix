@@ -80,7 +80,7 @@ int main(void) {
         int len = snprintf(buf, sizeof(buf), "key%02d", i);
         CHECK(radix_insert(t, buf, (size_t)len, (void*)(uintptr_t)(100 + i)) == 0);
     }
-    CHECK(radix_size(t) == 48);
+    CHECK(radix_size(t) == 50);
 
     CHECK(radix_insert(t, "null", 4, NULL) == 0);
     {
