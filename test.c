@@ -69,6 +69,9 @@ int main(void) {
         CHECK(radix_insert(t, long_b, strlen(long_b), (void*)(uintptr_t)82) == 0);
         CHECK((uintptr_t)radix_search(t, long_a, strlen(long_a)) == 81);
         CHECK((uintptr_t)radix_search(t, long_b, strlen(long_b)) == 82);
+        CHECK(radix_search(t, "abcdefghijk", 11) == NULL);
+        CHECK(radix_insert(t, "abcdefghijk", 11, (void *)(uintptr_t)83) == 0);
+        CHECK((uintptr_t)radix_search(t, "abcdefghijk", 11) == 83);
     }
 
     /* more keys to force node growth */
