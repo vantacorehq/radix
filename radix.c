@@ -159,15 +159,13 @@ size_t radix_size(const RadixTree *t) {
 
 static int check_prefix(const Node *n, const uint8_t *key, size_t key_len, size_t depth) {
     if (n->prefix_len > 8) return -1;
-    size_t max = n->prefix_len;
-    for (size_t i = 0; i < max && depth + i < key_len; i++) {
+    if (depth > key_len) return -1;
+    size_t available = key_len - depth;
+    size_t max = n->prefix_len < available ? n->prefix_len : available;
+    for (size_t i = 0; i < max; i++) {
         if (n->prefix[i] != key[depth + i]) return (int)i;
     }
-    if (n->prefix_len > 8) {
-        /* truncated prefix — full check only possible via leaf */
-        return (int)(n->prefix_len < key_len - depth ? n->prefix_len : key_len - depth);
-    }
-    return (int)n->prefix_len;
+    return (int)max;
 }
 
 static Node **find_child(Node *n, uint8_t c) {
