@@ -97,6 +97,7 @@ static Leaf *alloc_leaf(const void *key, size_t key_len, void *value) {
     l->node.type = LEAF;
     l->node.num_children = 0;
     l->node.prefix_len = 0;
+    l->node.free_next = NULL;
     l->value = value;
     l->key_len = key_len;
     memcpy(l->key, key, key_len);
