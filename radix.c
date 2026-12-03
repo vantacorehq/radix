@@ -544,51 +544,91 @@ int radix_insert(RadixTree *t, const void *key, size_t key_len, void *value) {
     return -1;
 }
 
+static void compact_after_delete(Node **ref) {
+    Node *node = *ref;
+    if (!node || node->type == LEAF || node->terminal) return;
+
+    if (node->num_children == 0) {
+        free(node);
+        *ref = NULL;
+        return;
+    }
+    if (node->num_children != 1) return;
+
+    Node **only_child = NULL;
+    uint8_t edge = 0;
+    for (unsigned int byte = 0; byte <= UINT8_MAX; byte++) {
+        Node **candidate = find_child(node, (uint8_t)byte);
+        if (candidate) {
+            only_child = candidate;
+            edge = (uint8_t)byte;
+            break;
+        }
+    }
+    if (!only_child) return;
+
+    Node *child = *only_child;
+    if (child->type == LEAF) {
+        free(node);
+        *ref = child;
+        return;
+    }
+
+    size_t combined_len = (size_t)node->prefix_len + 1 + child->prefix_len;
+    if (combined_len > sizeof(child->prefix)) return;
+
+    memmove(child->prefix + node->prefix_len + 1,
+            child->prefix, child->prefix_len);
+    if (node->prefix_len) {
+        memcpy(child->prefix, node->prefix, node->prefix_len);
+    }
+    child->prefix[node->prefix_len] = edge;
+    child->prefix_len = (uint32_t)combined_len;
+
+    free(node);
+    *ref = child;
+}
+
+static int delete_recursive(Node **ref, const uint8_t *key,
+                            size_t key_len, size_t depth) {
+    Node *node = *ref;
+    if (!node) return -1;
+
+    if (node->type == LEAF) {
+        if (!leaf_matches((Leaf *)node, key, key_len)) return -1;
+        free(node);
+        *ref = NULL;
+        return 0;
+    }
+
+    if (node->prefix_len) {
+        int matched = check_prefix(node, key, key_len, depth);
+        if (matched < 0 || (uint32_t)matched != node->prefix_len) return -1;
+        depth += node->prefix_len;
+    }
+
+    if (depth == key_len) {
+        if (!node->terminal) return -1;
+        free_node(node->terminal);
+        node->terminal = NULL;
+    } else {
+        uint8_t edge = key[depth];
+        Node **child = find_child(node, edge);
+        if (!child || delete_recursive(child, key, key_len, depth + 1) != 0) {
+            return -1;
+        }
+        if (!*child && remove_child(node, edge) != 0) return -1;
+    }
+
+    compact_after_delete(ref);
+    return 0;
+}
+
 int radix_delete(RadixTree *t, const void *key, size_t key_len) {
     if (!t || !key || key_len == 0 || !t->root) return -1;
-
-    /* Simple version: search and null out. Full path compression shrink
-       is left for a later pass. For many workloads this is enough. */
-    const uint8_t *k = key;
-    Node *parent = NULL;
-    uint8_t parent_key = 0;
-    Node *n = t->root;
-    size_t depth = 0;
-    while (n) {
-        if (n->type == LEAF) {
-            Leaf *l = (Leaf *)n;
-            if (!leaf_matches(l, k, key_len)) return -1;
-
-            if (parent) {
-                if (remove_child(parent, parent_key) != 0) return -1;
-            } else {
-                t->root = NULL;
-            }
-            free(l);
-            t->size--;
-            return 0;
-        }
-
-        if (n->prefix_len) {
-            int matched = check_prefix(n, k, key_len, depth);
-            if ((uint32_t)matched != n->prefix_len) return -1;
-            depth += n->prefix_len;
-        }
-
-        if (depth == key_len) {
-            if (!n->terminal) return -1;
-            free_node(n->terminal);
-            n->terminal = NULL;
-            t->size--;
-            return 0;
-        }
-
-        Node **child = find_child(n, k[depth]);
-        if (!child) return -1;
-        parent = n;
-        parent_key = k[depth];
-        n = *child;
-        depth++;
+    if (delete_recursive(&t->root, (const uint8_t *)key, key_len, 0) != 0) {
+        return -1;
     }
-    return -1;
+    t->size--;
+    return 0;
 }
