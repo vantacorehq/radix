@@ -2,6 +2,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <stdint.h>
+#include <stdlib.h>
 
 static int failed = 0;
 
@@ -135,6 +136,42 @@ int main(void) {
             }
             radix_destroy(wide);
         }
+    }
+
+    /* Deep compressed paths must be deletable and destructible without recursion. */
+    {
+        const size_t key_len = 65536;
+        uint8_t *long_a = malloc(key_len);
+        uint8_t *long_b = malloc(key_len);
+        CHECK(long_a != NULL && long_b != NULL);
+        if (long_a && long_b) {
+            memset(long_a, 'a', key_len);
+            memcpy(long_b, long_a, key_len);
+            long_b[key_len - 1] = 'b';
+
+            RadixTree *deep = radix_create();
+            CHECK(deep != NULL);
+            if (deep) {
+                CHECK(radix_insert(deep, long_a, key_len, (void *)(uintptr_t)1) == 0);
+                CHECK(radix_insert(deep, long_b, key_len, (void *)(uintptr_t)2) == 0);
+                CHECK((uintptr_t)radix_search(deep, long_a, key_len) == 1);
+                CHECK((uintptr_t)radix_search(deep, long_b, key_len) == 2);
+                CHECK(radix_delete(deep, long_b, key_len) == 0);
+                CHECK((uintptr_t)radix_search(deep, long_a, key_len) == 1);
+                CHECK(radix_size(deep) == 1);
+                radix_destroy(deep);
+            }
+
+            deep = radix_create();
+            CHECK(deep != NULL);
+            if (deep) {
+                CHECK(radix_insert(deep, long_a, key_len, (void *)(uintptr_t)1) == 0);
+                CHECK(radix_insert(deep, long_b, key_len, (void *)(uintptr_t)2) == 0);
+                radix_destroy(deep);
+            }
+        }
+        free(long_a);
+        free(long_b);
     }
 
     radix_init(t);
