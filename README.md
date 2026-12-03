@@ -10,7 +10,8 @@ An in-memory byte-key index with adaptive Node4, Node16, Node48, and Node256 fan
 - Arbitrary byte-string keys, including embedded NUL bytes
 - Prefix keys and long shared prefixes
 - Adaptive fanout growth through all four ART node layouts
-- Reusable deletion slots and explicit tree reinitialization
+- Reusable deletion slots, empty/unary path compaction, and explicit tree reinitialization
+- Iterative deletion and destruction, safe for very deep compressed keys
 - Opaque pointer values, including stored `NULL` values via `radix_get`
 - No runtime dependencies
 
