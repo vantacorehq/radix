@@ -25,6 +25,7 @@ struct Node {
     uint32_t prefix_len;
     uint8_t  prefix[8];          /* one compressed-path chunk (max 8 bytes) */
     Node    *terminal;
+    Node    *free_next;           /* intrusive stack link for iterative destruction */
 };
 
 typedef struct {
@@ -102,32 +103,61 @@ static Leaf *alloc_leaf(const void *key, size_t key_len, void *value) {
     return l;
 }
 
-static void free_node(Node *n) {
-    if (!n) return;
-    if (n->type == LEAF) {
-        free(n);
-        return;
-    }
+static void free_node(Node *root) {
+    Node *stack = root;
+    while (stack) {
+        Node *node = stack;
+        stack = node->free_next;
+        if (node->type == LEAF) {
+            free(node);
+            continue;
+        }
 
-    free_node(n->terminal);
-    if (n->type == NODE4) {
-        Node4 *n4 = (Node4 *)n;
-        for (int i = 0; i < n4->node.num_children; i++)
-            free_node(n4->children[i]);
-    } else if (n->type == NODE16) {
-        Node16 *n16 = (Node16 *)n;
-        for (int i = 0; i < n16->node.num_children; i++)
-            free_node(n16->children[i]);
-    } else if (n->type == NODE48) {
-        Node48 *n48 = (Node48 *)n;
-        for (int i = 0; i < 48; i++)
-            if (n48->children[i]) free_node(n48->children[i]);
-    } else if (n->type == NODE256) {
-        Node256 *n256 = (Node256 *)n;
-        for (int i = 0; i < 256; i++)
-            if (n256->children[i]) free_node(n256->children[i]);
+        if (node->terminal) {
+            Node *child = node->terminal;
+            node->terminal = NULL;
+            child->free_next = stack;
+            stack = child;
+        }
+        if (node->type == NODE4) {
+            Node4 *n4 = (Node4 *)node;
+            for (uint16_t i = 0; i < n4->node.num_children; i++) {
+                Node *child = n4->children[i];
+                if (child) {
+                    child->free_next = stack;
+                    stack = child;
+                }
+            }
+        } else if (node->type == NODE16) {
+            Node16 *n16 = (Node16 *)node;
+            for (uint16_t i = 0; i < n16->node.num_children; i++) {
+                Node *child = n16->children[i];
+                if (child) {
+                    child->free_next = stack;
+                    stack = child;
+                }
+            }
+        } else if (node->type == NODE48) {
+            Node48 *n48 = (Node48 *)node;
+            for (size_t i = 0; i < 48; i++) {
+                Node *child = n48->children[i];
+                if (child) {
+                    child->free_next = stack;
+                    stack = child;
+                }
+            }
+        } else if (node->type == NODE256) {
+            Node256 *n256 = (Node256 *)node;
+            for (size_t i = 0; i < 256; i++) {
+                Node *child = n256->children[i];
+                if (child) {
+                    child->free_next = stack;
+                    stack = child;
+                }
+            }
+        }
+        free(node);
     }
-    free(n);
 }
 
 RadixTree *radix_create(void) {
@@ -590,46 +620,85 @@ static void compact_after_delete(Node **ref) {
     *ref = child;
 }
 
-static int delete_recursive(Node **ref, const uint8_t *key,
-                            size_t key_len, size_t depth) {
-    Node *node = *ref;
-    if (!node) return -1;
+typedef struct {
+    Node **ref;
+    Node *parent;
+    uint8_t edge;
+} DeleteStep;
 
-    if (node->type == LEAF) {
-        if (!leaf_matches((Leaf *)node, key, key_len)) return -1;
-        free(node);
-        *ref = NULL;
-        return 0;
-    }
-
-    if (node->prefix_len) {
-        int matched = check_prefix(node, key, key_len, depth);
-        if (matched < 0 || (uint32_t)matched != node->prefix_len) return -1;
-        depth += node->prefix_len;
-    }
-
-    if (depth == key_len) {
-        if (!node->terminal) return -1;
-        free_node(node->terminal);
-        node->terminal = NULL;
-    } else {
-        uint8_t edge = key[depth];
-        Node **child = find_child(node, edge);
-        if (!child || delete_recursive(child, key, key_len, depth + 1) != 0) {
-            return -1;
-        }
-        if (!*child && remove_child(node, edge) != 0) return -1;
-    }
-
-    compact_after_delete(ref);
-    return 0;
-}
 
 int radix_delete(RadixTree *t, const void *key, size_t key_len) {
     if (!t || !key || key_len == 0 || !t->root) return -1;
-    if (delete_recursive(&t->root, (const uint8_t *)key, key_len, 0) != 0) {
+    if (key_len > SIZE_MAX / sizeof(DeleteStep)) return -1;
+
+    DeleteStep *path = malloc(key_len * sizeof(*path));
+    if (!path) return -1;
+    size_t path_len = 0;
+    size_t depth = 0;
+    Node **ref = &t->root;
+    Node *node = t->root;
+    int removed = 0;
+
+    while (node) {
+        if (node->type == LEAF) {
+            if (!leaf_matches((Leaf *)node, (const uint8_t *)key, key_len)) {
+                free(path);
+                return -1;
+            }
+            free(node);
+            *ref = NULL;
+            removed = 1;
+            break;
+        }
+
+        if (node->prefix_len) {
+            int matched = check_prefix(node, (const uint8_t *)key, key_len, depth);
+            if (matched < 0 || (uint32_t)matched != node->prefix_len) {
+                free(path);
+                return -1;
+            }
+            depth += node->prefix_len;
+        }
+
+        if (depth == key_len) {
+            if (!node->terminal) {
+                free(path);
+                return -1;
+            }
+            free_node(node->terminal);
+            node->terminal = NULL;
+            compact_after_delete(ref);
+            removed = 1;
+            break;
+        }
+
+        uint8_t edge = ((const uint8_t *)key)[depth];
+        Node **child = find_child(node, edge);
+        if (!child) {
+            free(path);
+            return -1;
+        }
+        path[path_len++] = (DeleteStep){ref, node, edge};
+        ref = child;
+        node = *child;
+        depth++;
+    }
+
+    if (!removed) {
+        free(path);
         return -1;
     }
+
+    while (path_len > 0) {
+        DeleteStep step = path[--path_len];
+        if (!*step.ref && remove_child(step.parent, step.edge) != 0) {
+            free(path);
+            return -1;
+        }
+        compact_after_delete(step.ref);
+    }
+
+    free(path);
     t->size--;
     return 0;
 }
