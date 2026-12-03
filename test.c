@@ -127,9 +127,12 @@ int main(void) {
                 CHECK(radix_delete(wide, key, sizeof(key)) == 0);
             }
             CHECK(radix_size(wide) == 0);
-            CHECK(radix_search(wide, removed, sizeof(removed)) == NULL);
-            CHECK(radix_insert(wide, removed, sizeof(removed), (void *)(uintptr_t)1001) == 0);
-            CHECK((uintptr_t)radix_search(wide, removed, sizeof(removed)) == 1001);
+            {
+                uint8_t reinserted[2] = {127, 0xaa};
+                CHECK(radix_search(wide, reinserted, sizeof(reinserted)) == NULL);
+                CHECK(radix_insert(wide, reinserted, sizeof(reinserted), (void *)(uintptr_t)1001) == 0);
+                CHECK((uintptr_t)radix_search(wide, reinserted, sizeof(reinserted)) == 1001);
+            }
             radix_destroy(wide);
         }
     }
