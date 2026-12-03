@@ -335,7 +335,8 @@ static int remove_child(Node *n, uint8_t key) {
         return 0;
     } else if (n->type == NODE256) {
         Node256 *node = (Node256 *)n;
-        if (!node->children[key]) return -1;
+        /* delete_recursive clears the child slot before this bookkeeping step */
+        if (node->node.num_children == 0) return -1;
         node->children[key] = NULL;
         node->node.num_children--;
         return 0;
